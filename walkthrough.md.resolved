@@ -1,0 +1,63 @@
+# Batman Note — Walkthrough
+
+## What Was Built
+
+Single-file SPA at [d:\Projects\bat note\index.html](file:///d:/Projects/bat%20note/index.html) — no frameworks, pure HTML + CSS + JavaScript.
+
+---
+
+## Screens
+
+### Calendar Screen
+![Calendar screen — February 2026](file:///C:/Users/Govardanan/.gemini/antigravity/brain/bcb3e99e-911f-4f8e-9e78-4bb2edc734d1/calendar_screen_initial_1772207889233.png)
+
+- Dynamic calendar rendering for the current month (February 2026)
+- Day 27 (today) highlighted with a yellow border ring
+- Day 28 faded/muted as a future date
+- Mini Streak + Rate stats below the grid
+- Bottom nav bar with Calendar (active) and Stats
+
+### Draw-to-Complete Screen
+![Draw screen for Feb 15, 2026](file:///C:/Users/Govardanan/.gemini/antigravity/brain/bcb3e99e-911f-4f8e-9e78-4bb2edc734d1/draw_screen_day_15_1772207907502.png)
+
+- Opens when a past (non-completed) day is clicked
+- Date label shown in yellow monospace font
+- Full-height canvas with pointer/touch capture
+- Checkmark gesture detection (down-right → up-right)
+- Success → yellow glow + haptic → saves to `localStorage` → returns to calendar
+- Failure → canvas flash + hint text → clears and resets
+
+### Stats Screen
+![Stats screen](file:///C:/Users/Govardanan/.gemini/antigravity/brain/bcb3e99e-911f-4f8e-9e78-4bb2edc734d1/stats_screen_final_1772208002570.png)
+
+- Current streak, This Month count, Commit Rate, Best Streak, Total Days Checked
+- All calculated live from `localStorage` on navigation
+
+---
+
+## Animations
+| Animation | Details |
+|---|---|
+| **Cell completion** | `scale(0.88 → 1.04 → 1)` + background fill to `#ffd900`, 180ms ease-out |
+| **Glow pulse** | `box-shadow` 0 → 18px → 6px, 420ms, fires once after fill |
+| **Screen transitions** | `opacity + translateY(10px → 0)`, 200ms `cubic-bezier(0.4,0,0.2,1)` |
+| **Canvas success** | Yellow `box-shadow` pulse, 350ms |
+| **Canvas fail** | Opacity flicker, 280ms |
+
+---
+
+## Verification Results
+- ✅ Calendar renders dynamically with correct month and date states
+- ✅ Future dates (Feb 28+) muted and non-interactive
+- ✅ Today (Feb 27) has yellow ring highlight
+- ✅ Clicking past day opens draw screen with correct date
+- ✅ Close button returns to calendar
+- ✅ Checkmark gesture detection works (tested via pointer events)
+- ✅ Completed day saved to `localStorage` and rendered yellow
+- ✅ Stats screen shows real numbers (1 completion = 4% rate)
+- ✅ Zero JavaScript console errors
+
+---
+
+## Recording
+![Browser test recording](file:///C:/Users/Govardanan/.gemini/antigravity/brain/bcb3e99e-911f-4f8e-9e78-4bb2edc734d1/batman_note_app_test_1772207854009.webp)

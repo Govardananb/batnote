@@ -1,0 +1,1240 @@
+<!DOCTYPE html>
+<html class="dark" lang="en">
+
+<head>
+  <meta charset="utf-8" />
+  <!--
+  PWA viewport: user-scalable=no prevents accidental zoom in standalone mode;
+  viewport-fit=cover extends layout into notch/island areas on iOS/Android.
+-->
+  <meta content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" name="viewport" />
+  <title>BAT NOTE — Activity Log</title>
+
+  <!-- ── PWA Manifest ─────────────────────────────────────────────────────── -->
+  <link rel="manifest" href="/manifest.json" />
+
+  <!-- ── Theme Color (browser chrome tint, matches manifest) ──────────────── -->
+  <meta name="theme-color" content="#ffd900" />
+
+  <!-- ── iOS / Safari PWA meta tags ───────────────────────────────────────── -->
+  <!-- Enables standalone (no Safari UI) when added to Home Screen on iOS -->
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Bat Note" />
+
+  <!-- ── Apple Touch Icons (iOS Home Screen) ──────────────────────────────── -->
+  <link rel="apple-touch-icon" sizes="152x152" href="/icons/icon-152.png" />
+  <link rel="apple-touch-icon" sizes="192x192" href="/icons/icon-192.png" />
+
+  <!-- ── Standard Favicon ──────────────────────────────────────────────────── -->
+  <link rel="icon" type="image/png" sizes="96x96" href="/icons/icon-96.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
+
+  <!-- ── Open Graph (share preview) ───────────────────────────────────────── -->
+  <meta property="og:title" content="Bat Note — Activity Log" />
+  <meta property="og:description" content="A Batman-inspired daily activity tracker." />
+  <meta property="og:image" content="/icons/icon-512.png" />
+
+  <!-- ── External Assets (cached by SW on first load) ────────────────────── -->
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap"
+    rel="stylesheet" />
+  <link
+    href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Inter:wght@400;500;600&display=swap"
+    rel="stylesheet" />
+
+  <script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            "primary": "#ffd900",
+            "bg-dark": "#1A1A1A",
+          },
+          fontFamily: {
+            "mono": ["JetBrains Mono", "monospace"],
+            "sans": ["Inter", "sans-serif"],
+          },
+        },
+      },
+    }
+  </script>
+
+  <style>
+    /* ─── Base ─────────────────────────────────────────── */
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: 'Inter', sans-serif;
+      background: #1A1A1A;
+      color: #f1f5f9;
+      min-height: 100dvh;
+      overflow: hidden;
+      position: relative;
+    }
+
+    /* ─── Screen System ─────────────────────────────────── */
+    .screen {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      opacity: 0;
+      transform: translateY(10px);
+      pointer-events: none;
+      transition: opacity 200ms cubic-bezier(0.4, 0, 0.2, 1),
+        transform 200ms cubic-bezier(0.4, 0, 0.2, 1);
+      will-change: opacity, transform;
+    }
+
+    .screen.active {
+      opacity: 1;
+      transform: translateY(0);
+      pointer-events: all;
+    }
+
+    /* ─── Calendar Cell States ───────────────────────────── */
+    .day-cell {
+      aspect-ratio: 1;
+      border-radius: 4px;
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      background: rgba(255, 255, 255, 0.07);
+      cursor: pointer;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      color: rgba(255, 255, 255, 0.5);
+      transition: background 120ms ease, border-color 120ms ease;
+      user-select: none;
+    }
+
+    .day-cell:hover:not(.cell--future):not(.cell--completed):not(.cell--empty) {
+      background: rgba(255, 255, 255, 0.14);
+      border-color: rgba(255, 255, 255, 0.15);
+    }
+
+    /* TODAY — subtle ring */
+    .day-cell.cell--today {
+      border-color: rgba(255, 217, 0, 0.4);
+      color: #ffd900;
+    }
+
+    /* COMPLETED — Batman yellow fill */
+    .day-cell.cell--completed {
+      background: #ffd900;
+      border-color: #ffd900;
+      color: #1A1A1A;
+      cursor: default;
+      font-weight: 700;
+    }
+
+    /* FUTURE — muted, non-interactive */
+    .day-cell.cell--future {
+      background: rgba(255, 255, 255, 0.03);
+      border-color: rgba(255, 255, 255, 0.03);
+      color: rgba(255, 255, 255, 0.15);
+      cursor: not-allowed;
+      pointer-events: none;
+    }
+
+    /* Empty padding cells */
+    .day-cell.cell--empty {
+      background: transparent;
+      border-color: transparent;
+      cursor: default;
+      pointer-events: none;
+    }
+
+    /* ─── Completion Animation ───────────────────────────── */
+    @keyframes cellComplete {
+      0% {
+        transform: scale(0.88);
+        background: rgba(255, 255, 255, 0.07);
+      }
+
+      60% {
+        transform: scale(1.04);
+        background: #ffd900;
+      }
+
+      100% {
+        transform: scale(1);
+        background: #ffd900;
+      }
+    }
+
+    @keyframes glowPulse {
+      0% {
+        box-shadow: 0 0 0px rgba(255, 217, 0, 0);
+      }
+
+      50% {
+        box-shadow: 0 0 18px rgba(255, 217, 0, 0.55);
+      }
+
+      100% {
+        box-shadow: 0 0 6px rgba(255, 217, 0, 0.15);
+      }
+    }
+
+    .day-cell.cell--animating {
+      animation:
+        cellComplete 180ms cubic-bezier(0.2, 0, 0.3, 1) forwards,
+        glowPulse 420ms ease-out 120ms forwards;
+    }
+
+    /* ─── Canvas feedback ────────────────────────────────── */
+    #draw-canvas {
+      border-radius: 12px;
+      cursor: crosshair;
+      touch-action: none;
+    }
+
+    @keyframes canvasSuccess {
+      0% {
+        box-shadow: 0 0 0px rgba(255, 217, 0, 0);
+      }
+
+      40% {
+        box-shadow: 0 0 32px rgba(255, 217, 0, 0.7);
+      }
+
+      100% {
+        box-shadow: 0 0 0px rgba(255, 217, 0, 0);
+      }
+    }
+
+    @keyframes canvasFail {
+      0% {
+        opacity: 1;
+      }
+
+      25% {
+        opacity: 0.6;
+      }
+
+      50% {
+        opacity: 1;
+      }
+
+      75% {
+        opacity: 0.7;
+      }
+
+      100% {
+        opacity: 1;
+      }
+    }
+
+    #canvas-wrapper.success {
+      animation: canvasSuccess 350ms ease-out forwards;
+    }
+
+    #canvas-wrapper.fail {
+      animation: canvasFail 280ms ease-out forwards;
+    }
+
+    /* ─── Nav bar ────────────────────────────────────────── */
+    #nav-bar {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      background: rgba(26, 26, 26, 0.92);
+      backdrop-filter: blur(12px);
+      border-top: 1px solid rgba(255, 255, 255, 0.06);
+      display: flex;
+      justify-content: space-around;
+      align-items: center;
+      padding: 10px 0 max(10px, env(safe-area-inset-bottom));
+      z-index: 50;
+    }
+
+    .nav-btn {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+      background: none;
+      border: none;
+      color: rgba(255, 255, 255, 0.35);
+      cursor: pointer;
+      padding: 6px 24px;
+      border-radius: 8px;
+      transition: color 150ms ease;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 9px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    .nav-btn.active {
+      color: #ffd900;
+    }
+
+    .nav-btn:hover {
+      color: rgba(255, 217, 0, 0.7);
+    }
+
+    /* ─── Misc ───────────────────────────────────────────── */
+    .font-mono {
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    /* ambient glow blobs */
+    .glow-blob {
+      position: fixed;
+      border-radius: 9999px;
+      background: rgba(255, 217, 0, 0.04);
+      filter: blur(60px);
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    /* ── iOS safe-area padding for nav bar ─────────────────────────── */
+    /* env(safe-area-inset-bottom) handles iPhone home bar */
+    body {
+      /* Prevent content going behind iPhone notch in standalone mode */
+      padding-top: env(safe-area-inset-top);
+    }
+
+    /* ── Install Banner ─────────────────────────────────────────────── */
+    #install-banner {
+      position: fixed;
+      bottom: 72px;
+      /* above nav bar */
+      left: 16px;
+      right: 16px;
+      background: #1f1f1f;
+      border: 1px solid rgba(255, 217, 0, 0.25);
+      border-radius: 12px;
+      padding: 14px 16px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      z-index: 100;
+      transform: translateY(120%);
+      opacity: 0;
+      transition: transform 300ms cubic-bezier(0.4, 0, 0.2, 1),
+        opacity 300ms ease;
+      pointer-events: none;
+    }
+
+    #install-banner.visible {
+      transform: translateY(0);
+      opacity: 1;
+      pointer-events: all;
+    }
+
+    #install-banner img {
+      width: 40px;
+      height: 40px;
+      border-radius: 8px;
+      flex-shrink: 0;
+    }
+
+    #install-banner .banner-text {
+      flex: 1;
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    #install-banner .banner-title {
+      font-size: 12px;
+      font-weight: 700;
+      color: #ffd900;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    #install-banner .banner-sub {
+      font-size: 10px;
+      color: rgba(255, 255, 255, 0.45);
+      margin-top: 2px;
+    }
+
+    #install-btn {
+      background: #ffd900;
+      color: #1A1A1A;
+      border: none;
+      border-radius: 6px;
+      padding: 7px 14px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    #install-banner-close {
+      background: none;
+      border: none;
+      color: rgba(255, 255, 255, 0.3);
+      cursor: pointer;
+      padding: 0;
+      font-size: 18px;
+      line-height: 1;
+      flex-shrink: 0;
+    }
+  </style>
+</head>
+
+<body>
+
+  <!-- ── Ambient glow blobs ───────────────────── -->
+  <div class="glow-blob" style="width:260px;height:260px;top:15%;left:-60px;"></div>
+  <div class="glow-blob" style="width:200px;height:200px;bottom:20%;right:-40px;"></div>
+
+  <!-- ── PWA Install Banner ────────────────────── -->
+  <div id="install-banner" role="complementary" aria-label="Install app">
+    <img src="/icons/icon-96.png" alt="Bat Note icon" />
+    <div class="banner-text">
+      <div class="banner-title">Add to Home Screen</div>
+      <div class="banner-sub">Install for offline access</div>
+    </div>
+    <button id="install-btn">Install</button>
+    <button id="install-banner-close" aria-label="Dismiss">&times;</button>
+  </div>
+
+  <!-- ══════════════════════════════════════════
+     SCREEN 1 — CALENDAR
+═══════════════════════════════════════════ -->
+  <section id="screen-calendar" class="screen active">
+
+    <!-- Header -->
+    <header style="position:relative;z-index:1;"
+      class="flex items-center justify-between px-6 py-5 border-b border-white/5 bg-[#1A1A1A]/60 backdrop-blur-md">
+      <div class="flex items-center gap-2">
+        <span class="material-symbols-outlined text-primary text-3xl"
+          style="font-variation-settings:'FILL' 1;">terminal</span>
+        <h1 class="font-mono text-lg font-bold tracking-tighter uppercase">Activity</h1>
+      </div>
+      <span id="cal-header-date" class="font-mono text-xs text-slate-500 tracking-widest uppercase"></span>
+    </header>
+
+    <!-- Scrollable body -->
+    <main class="flex-1 overflow-y-auto px-5 pt-5 pb-24" style="position:relative;z-index:1;">
+
+      <!-- Month navigation -->
+      <div class="flex items-center justify-between mb-6">
+        <button id="btn-prev-month" class="text-slate-400 hover:text-primary transition-colors p-1 -ml-1">
+          <span class="material-symbols-outlined text-2xl">chevron_left</span>
+        </button>
+        <h2 id="cal-month-label" class="font-mono text-xl font-bold tracking-widest uppercase text-primary"></h2>
+        <button id="btn-next-month" class="text-slate-400 hover:text-primary transition-colors p-1 -mr-1">
+          <span class="material-symbols-outlined text-2xl">chevron_right</span>
+        </button>
+      </div>
+
+      <!-- Calendar grid -->
+      <div class="bg-white/5 p-4 rounded-xl border border-white/5">
+        <!-- Day labels -->
+        <div class="grid grid-cols-7 gap-1.5 mb-1.5">
+          <span class="font-mono text-[9px] text-slate-500 text-center uppercase">Mon</span>
+          <span class="font-mono text-[9px] text-slate-500 text-center uppercase">Tue</span>
+          <span class="font-mono text-[9px] text-slate-500 text-center uppercase">Wed</span>
+          <span class="font-mono text-[9px] text-slate-500 text-center uppercase">Thu</span>
+          <span class="font-mono text-[9px] text-slate-500 text-center uppercase">Fri</span>
+          <span class="font-mono text-[9px] text-slate-500 text-center uppercase">Sat</span>
+          <span class="font-mono text-[9px] text-slate-500 text-center uppercase">Sun</span>
+        </div>
+        <!-- Day cells injected here -->
+        <div id="calendar-grid" class="grid grid-cols-7 gap-1.5"></div>
+      </div>
+
+      <!-- Mini stats -->
+      <div class="grid grid-cols-2 gap-3 mt-5">
+        <div class="flex flex-col gap-1 rounded-xl p-4 bg-white/5 border border-white/5">
+          <p class="text-slate-400 font-mono text-[10px] uppercase tracking-wider">Streak</p>
+          <p id="cal-streak" class="text-primary font-mono text-2xl font-bold">— DAYS</p>
+        </div>
+        <div class="flex flex-col gap-1 rounded-xl p-4 bg-white/5 border border-white/5">
+          <p class="text-slate-400 font-mono text-[10px] uppercase tracking-wider">Rate</p>
+          <p id="cal-rate" class="text-slate-100 font-mono text-2xl font-bold">—%</p>
+        </div>
+      </div>
+
+    </main>
+  </section>
+
+  <!-- ══════════════════════════════════════════
+     SCREEN 2 — DRAW TO CHECK
+═══════════════════════════════════════════ -->
+  <section id="screen-draw" class="screen">
+
+    <!-- Header -->
+    <div class="flex items-center px-6 py-5 justify-between z-10">
+      <button id="btn-draw-close" class="text-slate-100 hover:text-primary transition-colors focus:outline-none">
+        <span class="material-symbols-outlined text-3xl">close</span>
+      </button>
+      <span id="draw-date-label" class="font-mono text-sm font-bold text-primary tracking-widest uppercase"></span>
+    </div>
+
+    <!-- Canvas area -->
+    <div class="flex-1 flex flex-col items-center justify-center px-6 pb-4">
+      <div id="canvas-wrapper" class="w-full" style="max-width:440px;">
+        <canvas id="draw-canvas" class="w-full"
+          style="background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08);"></canvas>
+      </div>
+    </div>
+
+    <!-- Bottom prompt -->
+    <div class="px-8 pb-14 flex flex-col items-center">
+      <h3 class="font-mono text-lg font-bold tracking-tight text-center uppercase text-primary">
+        Draw a ✓ to complete the day
+      </h3>
+      <div class="mt-3 flex gap-1 items-center">
+        <div class="w-1.5 h-1.5 bg-primary rounded-full"></div>
+        <div class="w-14 h-px bg-primary/20"></div>
+        <div class="w-1.5 h-1.5 bg-primary rounded-full"></div>
+      </div>
+      <!-- Hint text -->
+      <p id="draw-hint" class="font-mono text-[10px] text-slate-500 mt-3 tracking-widest uppercase">&nbsp;</p>
+    </div>
+
+    <!-- ambient blobs (local) -->
+    <div class="fixed top-1/4 left-10 w-56 h-56 bg-primary/5 rounded-full blur-3xl pointer-events-none"></div>
+    <div class="fixed bottom-1/4 right-10 w-40 h-40 bg-primary/5 rounded-full blur-3xl pointer-events-none"></div>
+  </section>
+
+  <!-- ══════════════════════════════════════════
+     SCREEN 3 — STATS
+═══════════════════════════════════════════ -->
+  <section id="screen-stats" class="screen">
+
+    <header style="position:relative;z-index:1;"
+      class="flex items-center justify-between px-6 py-5 border-b border-white/5 bg-[#1A1A1A]/60 backdrop-blur-md">
+      <div class="flex items-center gap-2">
+        <span class="material-symbols-outlined text-primary text-3xl"
+          style="font-variation-settings:'FILL' 1;">bar_chart</span>
+        <h1 class="font-mono text-lg font-bold tracking-tighter uppercase">Stats</h1>
+      </div>
+    </header>
+
+    <main class="flex-1 overflow-y-auto px-5 py-6 pb-24" style="position:relative;z-index:1;">
+
+      <!-- Big streak -->
+      <div class="rounded-xl p-6 mb-4 bg-white/5 border border-white/5 flex flex-col gap-1">
+        <p class="font-mono text-[10px] text-slate-500 uppercase tracking-widest">Current Streak</p>
+        <p id="stats-streak" class="font-mono text-5xl font-bold text-primary">—</p>
+        <p class="font-mono text-xs text-slate-500">consecutive days</p>
+      </div>
+
+      <!-- Row stats -->
+      <div class="grid grid-cols-2 gap-3 mb-4">
+        <div class="rounded-xl p-4 bg-white/5 border border-white/5 flex flex-col gap-1">
+          <p class="font-mono text-[10px] text-slate-500 uppercase tracking-widest">This Month</p>
+          <p id="stats-month-count" class="font-mono text-3xl font-bold text-slate-100">—</p>
+          <p class="font-mono text-[10px] text-slate-500">completions</p>
+        </div>
+        <div class="rounded-xl p-4 bg-white/5 border border-white/5 flex flex-col gap-1">
+          <p class="font-mono text-[10px] text-slate-500 uppercase tracking-widest">Commit Rate</p>
+          <p id="stats-rate" class="font-mono text-3xl font-bold text-slate-100">—%</p>
+          <p class="font-mono text-[10px] text-slate-500">of elapsed days</p>
+        </div>
+      </div>
+
+      <!-- Best streak -->
+      <div class="rounded-xl p-4 bg-white/5 border border-white/5 flex items-center justify-between">
+        <div>
+          <p class="font-mono text-[10px] text-slate-500 uppercase tracking-widest">Best Streak</p>
+          <p id="stats-best" class="font-mono text-2xl font-bold text-slate-100">—</p>
+        </div>
+        <span class="material-symbols-outlined text-primary text-3xl"
+          style="font-variation-settings:'FILL' 1;">emoji_events</span>
+      </div>
+
+      <!-- All-time -->
+      <div class="rounded-xl p-4 mt-3 bg-white/5 border border-white/5 flex items-center justify-between">
+        <div>
+          <p class="font-mono text-[10px] text-slate-500 uppercase tracking-widest">Total Days Checked</p>
+          <p id="stats-total" class="font-mono text-2xl font-bold text-slate-100">—</p>
+        </div>
+        <span class="material-symbols-outlined text-primary text-3xl"
+          style="font-variation-settings:'FILL' 1;">done_all</span>
+      </div>
+
+    </main>
+  </section>
+
+  <!-- ══════════════════════════════════════════
+     BOTTOM NAV
+═══════════════════════════════════════════ -->
+  <nav id="nav-bar">
+    <button class="nav-btn active" data-target="calendar" id="nav-calendar">
+      <span class="material-symbols-outlined" style="font-size:22px;">calendar_month</span>
+      <span>Calendar</span>
+    </button>
+    <button class="nav-btn" data-target="stats" id="nav-stats">
+      <span class="material-symbols-outlined" style="font-size:22px;">bar_chart</span>
+      <span>Stats</span>
+    </button>
+  </nav>
+
+  <!-- ══════════════════════════════════════════
+     JAVASCRIPT
+═══════════════════════════════════════════ -->
+  <script>
+    'use strict';
+
+    /* ─────────────────────────────────────────────
+       CONSTANTS & STATE
+    ───────────────────────────────────────────── */
+    const LS_KEY = 'batman-note-completions';
+    const BATMAN_YELLOW = '#ffd900';
+    const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June',
+      'July', 'August', 'September', 'October', 'November', 'December'];
+
+    /** "Today" derived from the real device clock — works offline permanently. */
+    const TODAY = new Date();
+    TODAY.setHours(0, 0, 0, 0);
+
+    /** App state */
+    let state = {
+      viewYear: TODAY.getFullYear(),
+      viewMonth: TODAY.getMonth(),   // 0-indexed
+      selectedDate: null,            // "YYYY-MM-DD" string
+    };
+
+
+    /* ─────────────────────────────────────────────
+       LOCALSTORAGE HELPERS
+    ───────────────────────────────────────────── */
+
+    /** Returns Set<string> of completed date strings "YYYY-MM-DD" */
+    function getCompletions() {
+      try {
+        const raw = localStorage.getItem(LS_KEY);
+        return new Set(raw ? JSON.parse(raw) : []);
+      } catch { return new Set(); }
+    }
+
+    /** Persists a single new completion. Idempotent. */
+    function saveCompletion(dateStr) {
+      const set = getCompletions();
+      set.add(dateStr);
+      localStorage.setItem(LS_KEY, JSON.stringify([...set]));
+    }
+
+
+    /* ─────────────────────────────────────────────
+       DATE HELPERS
+    ───────────────────────────────────────────── */
+
+    /** Format a Date → "YYYY-MM-DD" */
+    function fmtDate(d) {
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    }
+
+    /** Parse "YYYY-MM-DD" → midnight Date */
+    function parseDate(str) {
+      const [y, m, d] = str.split('-').map(Number);
+      return new Date(y, m - 1, d);
+    }
+
+    function isFuture(dateStr) { return parseDate(dateStr) > TODAY; }
+    function isToday(dateStr) { return dateStr === fmtDate(TODAY); }
+
+    /** Format "YYYY-MM-DD" → human label e.g. "Feb 27, 2026" */
+    function humanDate(dateStr) {
+      const d = parseDate(dateStr);
+      return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    }
+
+
+    /* ─────────────────────────────────────────────
+       STATS CALCULATIONS
+    ───────────────────────────────────────────── */
+
+    /** Current streak: consecutive days up to and including today */
+    function calculateStreak(completions) {
+      let streak = 0;
+      const cursor = new Date(TODAY);
+      while (true) {
+        if (completions.has(fmtDate(cursor))) {
+          streak++;
+          cursor.setDate(cursor.getDate() - 1);
+        } else { break; }
+      }
+      return streak;
+    }
+
+    /** Best ever streak */
+    function calculateBestStreak(completions) {
+      if (!completions.size) return 0;
+      const sorted = [...completions].sort();
+      let best = 1, cur = 1;
+      for (let i = 1; i < sorted.length; i++) {
+        const prev = parseDate(sorted[i - 1]);
+        const curr = parseDate(sorted[i]);
+        prev.setDate(prev.getDate() + 1);
+        cur = (prev.getTime() === curr.getTime()) ? cur + 1 : 1;
+        if (cur > best) best = cur;
+      }
+      return best;
+    }
+
+    /** Completions this calendar month */
+    function countThisMonth(completions, year, month) {
+      const prefix = `${year}-${String(month + 1).padStart(2, '0')}-`;
+      return [...completions].filter(d => d.startsWith(prefix)).length;
+    }
+
+    /**
+     * Commit rate: completions / elapsed days in current month × 100
+     * Elapsed = days from 1st of month to today (inclusive).
+     */
+    function calculateRate(completions) {
+      const firstOfMonth = new Date(TODAY.getFullYear(), TODAY.getMonth(), 1);
+      const elapsed = Math.floor((TODAY - firstOfMonth) / 86400000) + 1; // inclusive
+      const done = countThisMonth(completions, TODAY.getFullYear(), TODAY.getMonth());
+      return elapsed > 0 ? Math.round((done / elapsed) * 100) : 0;
+    }
+
+
+    /* ─────────────────────────────────────────────
+       CALENDAR RENDERING
+    ───────────────────────────────────────────── */
+
+    function renderCalendar() {
+      const { viewYear, viewMonth } = state;
+      const completions = getCompletions();
+      const grid = document.getElementById('calendar-grid');
+      grid.innerHTML = '';
+
+      // Month label
+      document.getElementById('cal-month-label').textContent =
+        `${MONTHS[viewMonth]} ${viewYear}`;
+
+      // Header date
+      document.getElementById('cal-header-date').textContent =
+        TODAY.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+
+      // First weekday of month (Monday=0 … Sunday=6)
+      const firstDay = new Date(viewYear, viewMonth, 1);
+      let startOffset = firstDay.getDay() - 1; // getDay(): Sun=0
+      if (startOffset < 0) startOffset = 6;   // Sunday wraps to 6
+
+      const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+
+      // Leading empty cells
+      for (let i = 0; i < startOffset; i++) {
+        const empty = document.createElement('div');
+        empty.className = 'day-cell cell--empty';
+        grid.appendChild(empty);
+      }
+
+      // Day cells
+      for (let d = 1; d <= daysInMonth; d++) {
+        const date = new Date(viewYear, viewMonth, d);
+        const dateStr = fmtDate(date);
+        const cell = document.createElement('div');
+        cell.className = 'day-cell';
+        cell.dataset.date = dateStr;
+        cell.textContent = d;
+
+        if (completions.has(dateStr)) {
+          cell.classList.add('cell--completed');
+        } else if (isFuture(dateStr)) {
+          cell.classList.add('cell--future');
+        } else if (isToday(dateStr)) {
+          cell.classList.add('cell--today');
+        }
+
+        if (!cell.classList.contains('cell--future') &&
+          !cell.classList.contains('cell--completed')) {
+          cell.addEventListener('click', () => onDayClick(dateStr, cell));
+        }
+
+        grid.appendChild(cell);
+      }
+
+      // Disable "next" nav if we're at current month
+      const isCurrentMonth = viewYear === TODAY.getFullYear() && viewMonth === TODAY.getMonth();
+      document.getElementById('btn-next-month').style.opacity = isCurrentMonth ? '0.3' : '1';
+      document.getElementById('btn-next-month').style.pointerEvents = isCurrentMonth ? 'none' : '';
+
+      // Update inline stats
+      updateCalStats(completions);
+    }
+
+    function updateCalStats(completions = getCompletions()) {
+      const streak = calculateStreak(completions);
+      const rate = calculateRate(completions);
+      document.getElementById('cal-streak').textContent = `${streak} DAYS`;
+      document.getElementById('cal-rate').textContent = `${rate}%`;
+    }
+
+    /** Navigate to draw screen for this day */
+    function onDayClick(dateStr, cell) {
+      state.selectedDate = dateStr;
+      document.getElementById('draw-date-label').textContent = humanDate(dateStr);
+      document.getElementById('draw-hint').textContent = '\u00a0';
+      navigateTo('draw');
+    }
+
+    /* Month nav buttons */
+    document.getElementById('btn-prev-month').addEventListener('click', () => {
+      state.viewMonth--;
+      if (state.viewMonth < 0) { state.viewMonth = 11; state.viewYear--; }
+      renderCalendar();
+    });
+
+    document.getElementById('btn-next-month').addEventListener('click', () => {
+      const isCurrentMonth = state.viewYear === TODAY.getFullYear() &&
+        state.viewMonth === TODAY.getMonth();
+      if (isCurrentMonth) return;
+      state.viewMonth++;
+      if (state.viewMonth > 11) { state.viewMonth = 0; state.viewYear++; }
+      renderCalendar();
+    });
+
+
+    /* ─────────────────────────────────────────────
+       SCREEN NAVIGATION
+    ───────────────────────────────────────────── */
+    const SCREENS = { calendar: 'screen-calendar', draw: 'screen-draw', stats: 'screen-stats' };
+    let activeScreen = 'calendar';
+
+    function navigateTo(screenKey) {
+      if (activeScreen === screenKey) return;
+
+      // Hide all screens
+      Object.values(SCREENS).forEach(id => {
+        const el = document.getElementById(id);
+        el.classList.remove('active');
+      });
+
+      // Show target
+      const target = document.getElementById(SCREENS[screenKey]);
+      // Tiny delay so CSS transition fires
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          target.classList.add('active');
+        });
+      });
+
+      activeScreen = screenKey;
+
+      // Update nav bar
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.target === screenKey);
+      });
+
+      // Show/hide nav bar on draw screen
+      document.getElementById('nav-bar').style.display =
+        (screenKey === 'draw') ? 'none' : '';
+
+      // If navigating to stats, refresh numbers
+      if (screenKey === 'stats') renderStats();
+
+      // If navigating to calendar, re-render (picks up any new completions)
+      if (screenKey === 'calendar') renderCalendar();
+
+      // Reset canvas when entering draw screen
+      if (screenKey === 'draw') {
+        resetCanvas();
+      }
+    }
+
+    // Nav bar buttons
+    document.querySelectorAll('.nav-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const target = btn.dataset.target;
+        if (target && target !== 'draw') navigateTo(target);
+      });
+    });
+
+    // Draw screen close button
+    document.getElementById('btn-draw-close').addEventListener('click', () => {
+      navigateTo('calendar');
+    });
+
+
+    /* ─────────────────────────────────────────────
+       STATS SCREEN RENDERING
+    ───────────────────────────────────────────── */
+
+    function renderStats() {
+      const completions = getCompletions();
+      const streak = calculateStreak(completions);
+      const best = calculateBestStreak(completions);
+      const rate = calculateRate(completions);
+      const monthCount = countThisMonth(completions, TODAY.getFullYear(), TODAY.getMonth());
+
+      document.getElementById('stats-streak').textContent = streak;
+      document.getElementById('stats-rate').textContent = `${rate}%`;
+      document.getElementById('stats-month-count').textContent = monthCount;
+      document.getElementById('stats-best').textContent = best;
+      document.getElementById('stats-total').textContent = completions.size;
+    }
+
+
+    /* ─────────────────────────────────────────────
+       CANVAS — DRAW TO CHECK
+    ───────────────────────────────────────────── */
+
+    const canvas = document.getElementById('draw-canvas');
+    const ctx = canvas.getContext('2d');
+    const wrapper = document.getElementById('canvas-wrapper');
+
+    let isDrawing = false;
+    let strokePoints = []; // [{x, y}, …]
+
+    /** Size canvas to its CSS display size */
+    function resizeCanvas() {
+      const rect = canvas.getBoundingClientRect();
+      canvas.width = rect.width * window.devicePixelRatio;
+      canvas.height = (rect.width * 1.25) * window.devicePixelRatio; // 4:5 aspect
+      canvas.style.height = `${rect.width * 1.25}px`;
+      ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
+      setupCtx();
+    }
+
+    function setupCtx() {
+      ctx.strokeStyle = BATMAN_YELLOW;
+      ctx.lineWidth = 4;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.shadowColor = 'rgba(255,217,0,0.4)';
+      ctx.shadowBlur = 8;
+    }
+
+    function resetCanvas() {
+      const logicalW = canvas.width / window.devicePixelRatio;
+      const logicalH = canvas.height / window.devicePixelRatio;
+      ctx.clearRect(0, 0, logicalW, logicalH);
+      strokePoints = [];
+      isDrawing = false;
+      setupCtx();
+    }
+
+    /** Get pointer position relative to canvas (logical pixels) */
+    function getPos(e) {
+      const rect = canvas.getBoundingClientRect();
+      const src = e.touches ? e.touches[0] : e;
+      return {
+        x: src.clientX - rect.left,
+        y: src.clientY - rect.top,
+      };
+    }
+
+    /* Drawing events */
+    function onPointerDown(e) {
+      e.preventDefault();
+      isDrawing = true;
+      strokePoints = [];
+      const pos = getPos(e);
+      strokePoints.push(pos);
+      ctx.beginPath();
+      ctx.moveTo(pos.x, pos.y);
+    }
+
+    function onPointerMove(e) {
+      if (!isDrawing) return;
+      e.preventDefault();
+      const pos = getPos(e);
+      strokePoints.push(pos);
+      ctx.lineTo(pos.x, pos.y);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(pos.x, pos.y);
+    }
+
+    function onPointerUp(e) {
+      if (!isDrawing) return;
+      e.preventDefault();
+      isDrawing = false;
+      evaluateGesture();
+    }
+
+    canvas.addEventListener('pointerdown', onPointerDown, { passive: false });
+    canvas.addEventListener('pointermove', onPointerMove, { passive: false });
+    canvas.addEventListener('pointerup', onPointerUp, { passive: false });
+    canvas.addEventListener('pointerleave', onPointerUp, { passive: false });
+
+    // Touch fallback
+    canvas.addEventListener('touchstart', onPointerDown, { passive: false });
+    canvas.addEventListener('touchmove', onPointerMove, { passive: false });
+    canvas.addEventListener('touchend', onPointerUp, { passive: false });
+
+
+    /* ─────────────────────────────────────────────
+       GESTURE DETECTION — CHECK MARK
+    ───────────────────────────────────────────── */
+
+    /**
+     * A valid checkmark looks like a "✓":
+     *   1. Stroke starts upper-left area, goes down-right to a bottom vertex
+     *   2. Then angles back up-right to finish upper-right
+     *
+     * Detection:
+     *   - Find the point with the maximum Y (bottom vertex)
+     *   - Left segment: start → bottom vertex
+     *   - Right segment: bottom vertex → end
+     *   - Left segment must go down (Δy > 0) and have a horizontal component
+     *   - Right segment must go up  (Δy < 0) and have a horizontal component
+     *   - Total path length must exceed MIN_LENGTH px
+     *   - Bottom vertex must be in the middle 20–80% of the stroke, not at edges
+     */
+    function evaluateGesture() {
+      const pts = strokePoints;
+      if (pts.length < 10) { gestureInvalid('Too short'); return; }
+
+      // Total path length
+      let totalLen = 0;
+      for (let i = 1; i < pts.length; i++) {
+        const dx = pts[i].x - pts[i - 1].x;
+        const dy = pts[i].y - pts[i - 1].y;
+        totalLen += Math.sqrt(dx * dx + dy * dy);
+      }
+
+      const MIN_LENGTH = 70; // px
+      if (totalLen < MIN_LENGTH) { gestureInvalid('Stroke too short'); return; }
+
+      // Find bottom vertex index
+      let bottomIdx = 0;
+      for (let i = 1; i < pts.length; i++) {
+        if (pts[i].y > pts[bottomIdx].y) bottomIdx = i;
+      }
+
+      // Vertex should NOT be at very start or very end (10%–90%)
+      const relPos = bottomIdx / pts.length;
+      if (relPos < 0.10 || relPos > 0.90) { gestureInvalid('No clear vertex'); return; }
+
+      const start = pts[0];
+      const vertex = pts[bottomIdx];
+      const end = pts[pts.length - 1];
+
+      // Left segment: down (positive Δy) + has horizontal spread
+      const leftDy = vertex.y - start.y;
+      const leftDx = vertex.x - start.x;
+
+      // Right segment: up (negative Δy) + has horizontal spread
+      const rightDy = end.y - vertex.y;
+      const rightDx = end.x - vertex.x;
+
+      // Left must go downward
+      if (leftDy < 15) { gestureInvalid('No downstroke'); return; }
+
+      // Right must go upward
+      if (rightDy > -15) { gestureInvalid('No upstroke'); return; }
+
+      // Right segment should be longer (the tall part of ✓)
+      const leftLen = Math.sqrt(leftDx * leftDx + leftDy * leftDy);
+      const rightLen = Math.sqrt(rightDx * rightDx + rightDy * rightDy);
+      if (rightLen < leftLen * 0.4) { gestureInvalid('Upstroke too short'); return; }
+
+      // Looks good!
+      gestureValid();
+    }
+
+    function gestureValid() {
+      // Yellow glow on canvas
+      wrapper.classList.remove('fail');
+      wrapper.classList.add('success');
+      setTimeout(() => wrapper.classList.remove('success'), 400);
+
+      // Haptic feedback (if browser supports it)
+      if (navigator.vibrate) navigator.vibrate([30, 20, 60]);
+
+      // Save the completion
+      const dateStr = state.selectedDate;
+      if (dateStr) saveCompletion(dateStr);
+
+      // Brief pause so user sees the success glow, then return to calendar
+      setTimeout(() => {
+        navigateTo('calendar');
+
+        // Trigger animation on the completed cell after calendar renders
+        if (dateStr) {
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+              const cell = document.querySelector(`[data-date="${dateStr}"]`);
+              if (cell) {
+                cell.classList.remove('cell--animating');
+                // Force reflow to restart animation
+                void cell.offsetWidth;
+                cell.classList.add('cell--animating');
+                setTimeout(() => cell.classList.remove('cell--animating'), 600);
+              }
+            });
+          });
+        }
+      }, 350);
+    }
+
+    function gestureInvalid(reason) {
+      console.debug('[BatNote] Invalid gesture:', reason);
+      document.getElementById('draw-hint').textContent = 'Try again — draw a ✓ shape';
+
+      // Flash canvas 
+      wrapper.classList.remove('success');
+      wrapper.classList.add('fail');
+      setTimeout(() => wrapper.classList.remove('fail'), 300);
+
+      // Clear after brief feedback
+      setTimeout(() => {
+        resetCanvas();
+        setTimeout(() => {
+          document.getElementById('draw-hint').textContent = '\u00a0';
+        }, 1200);
+      }, 280);
+    }
+
+
+    /* ─────────────────────────────────────────────
+       INIT
+    ───────────────────────────────────────────── */
+
+    function init() {
+      // Size canvas after layout settles
+      requestAnimationFrame(() => {
+        resizeCanvas();
+      });
+
+      // Initial calendar render
+      renderCalendar();
+    }
+
+    window.addEventListener('resize', () => {
+      if (activeScreen === 'draw') resizeCanvas();
+    });
+
+    /**
+     * Midnight auto-refresh.
+     * Calculates exact ms until 00:00:00 local time and schedules a silent
+     * page reload so TODAY is always correct without the user having to
+     * manually refresh. The service worker serves the page from cache
+     * instantly, so there's no visible disruption.
+     */
+    function scheduleMidnightRefresh() {
+      const now = new Date();
+      const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+      const msToMidnight = tomorrow - now; // exact ms until 00:00:00
+      console.log(`[BatNote] Next day refresh in ${Math.round(msToMidnight / 60000)} min`);
+      setTimeout(() => {
+        location.reload();
+      }, msToMidnight);
+    }
+
+    init();
+    scheduleMidnightRefresh();
+  </script>
+
+  <!-- ══════════════════════════════════════════
+       PWA — SERVICE WORKER REGISTRATION
+       Registered AFTER main app script so app
+       logic is never blocked by SW install.
+  ═══════════════════════════════════════════ -->
+  <script>
+    /**
+     * Register the service worker.
+     * The SW file must be served from the root scope ("/") so it can
+     * intercept all page requests. It won't work from a sub-folder.
+     */
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker
+          .register('/service-worker.js', { scope: '/' })
+          .then((registration) => {
+            console.log('[App] SW registered. Scope:', registration.scope);
+
+            // Listen for updates: when a new SW is waiting, refresh the page
+            // so users always get the latest version without a manual reload.
+            registration.addEventListener('updatefound', () => {
+              const newWorker = registration.installing;
+              newWorker.addEventListener('statechange', () => {
+                if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+                  // New content is available; activate it immediately.
+                  console.log('[App] New SW version available. Activating...');
+                  newWorker.postMessage({ type: 'SKIP_WAITING' });
+                }
+              });
+            });
+          })
+          .catch((err) => {
+            // SW registration failed — app still works normally online.
+            console.warn('[App] SW registration failed:', err);
+          });
+
+        // When the SW controller changes (new version took over), reload
+        // so the fresh cached assets are used.
+        navigator.serviceWorker.addEventListener('controllerchange', () => {
+          window.location.reload();
+        });
+      });
+    }
+
+    /* ─────────────────────────────────────────────
+       PWA — INSTALL PROMPT (beforeinstallprompt)
+       Chrome/Edge on Android: intercept the native
+       prompt and show our custom Batman-styled banner
+       instead.
+    ───────────────────────────────────────────── */
+
+    let deferredInstallPrompt = null;
+    const installBanner = document.getElementById('install-banner');
+    const installBtn = document.getElementById('install-btn');
+    const bannerClose = document.getElementById('install-banner-close');
+
+    /**
+     * beforeinstallprompt fires when browser decides the PWA is installable.
+     * We cancel the default mini-infobar and save the event so we can trigger
+     * it ourselves via the custom banner.
+     */
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault(); // suppress browser's default mini-infobar
+      deferredInstallPrompt = e;
+      console.log('[App] Install prompt captured.');
+
+      // Show our custom banner after a 1.5s delay (lets the app finish loading)
+      setTimeout(() => {
+        // Don't show if already running in standalone mode
+        if (window.matchMedia('(display-mode: standalone)').matches) return;
+        installBanner.classList.add('visible');
+      }, 1500);
+    });
+
+    /** User clicks Install → trigger the native prompt */
+    installBtn.addEventListener('click', async () => {
+      if (!deferredInstallPrompt) return;
+      installBanner.classList.remove('visible');
+      deferredInstallPrompt.prompt();
+      const { outcome } = await deferredInstallPrompt.userChoice;
+      console.log('[App] Install outcome:', outcome);
+      deferredInstallPrompt = null; // can only be used once
+    });
+
+    /** Dismiss banner without installing */
+    bannerClose.addEventListener('click', () => {
+      installBanner.classList.remove('visible');
+      // Optional: remember dismissal so we don't nag again this session
+      sessionStorage.setItem('install-dismissed', '1');
+    });
+
+    /**
+     * appinstalled fires when the user has successfully installed the PWA.
+     * Hide the banner and clear the deferred prompt.
+     */
+    window.addEventListener('appinstalled', () => {
+      console.log('[App] PWA installed!');
+      installBanner.classList.remove('visible');
+      deferredInstallPrompt = null;
+    });
+  </script>
+</body>
+
+</html>
